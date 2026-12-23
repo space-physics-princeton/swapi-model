@@ -2,14 +2,14 @@
 """Generate a dense ground-truth shell-integral reference for the collapsed
 response grid (H(v', V)).
 
-Output: tests/test_data/swapi/collapsed_response_grid_reference.csv
-Usage:  uv run python scripts/swapi/generate_collapsed_response_grid_reference.py
+Output: tests/reference/collapsed-response-grid-reference.csv
+Usage:  uv run python tests/reference/collapsed_response_grid_reference.py
 """
 
 import math
 import multiprocessing as mp
 import os
-import sys
+from datetime import datetime
 from pathlib import Path
 
 import numba
@@ -17,40 +17,57 @@ import numpy as np
 import pandas as pd
 from scipy.integrate import dblquad
 
-sys.path.insert(0, str(Path(__file__).resolve().parents[2]))
-
-from imap_l3_processing.constants import (
-    CENTIMETERS_PER_METER,
-    HE_PUI_PARTICLE_MASS_PER_CHARGE_M_P_PER_E,
-    METERS_PER_KILOMETER,
-)
-from imap_l3_processing.swapi.l3a.science.pickup_ion.collapsed_response_grid import (
+from swapi_model.constants import Species
+from swapi_model.look_angles import cartesian_flow_to_spherical_look
+from swapi_model.pickup_ion.collapsed_response_grid import (
     solar_wind_frame_speed_range,
 )
-from imap_l3_processing.swapi.l3a.utils import (
-    velocity_components_to_angles_in_instrument_frame,
-)
-from imap_l3_processing.swapi.response.azimuthal_transmission import (
+from swapi_model.response.azimuthal_transmission import (
     interpolate_azimuthal_transmission,
 )
-from imap_l3_processing.swapi.response.passband_grid import interpolate_passband
-from tests.swapi._helpers import load_swapi_response
-
-_REPO_ROOT = Path(__file__).resolve().parents[2]
-_OUTPUT_PATH = (
-    _REPO_ROOT / "tests" / "test_data" / "swapi" / "collapsed_response_grid_reference.csv"
+from swapi_model.response.calibration import SwapiResponseCalibration
+from swapi_model.response.measurement_species_response import (
+    MeasurementSpeciesResponse,
+    passband_center_speed,
 )
+from swapi_model.response.passband import interpolate_passband
+
+_OUTPUT_PATH = Path(__file__).parent / "collapsed-response-grid-reference.csv"
 
 _N_POINTS = 256
 _ESA_VOLTAGE = 5000.0
-_MASS_PER_CHARGE = HE_PUI_PARTICLE_MASS_PER_CHARGE_M_P_PER_E
+_SPECIES = Species.HELIUM_PLUS
+_MASS_PER_CHARGE = (_SPECIES.mass_kg / _SPECIES.charge_c) / (
+    Species.PROTON.mass_kg / Species.PROTON.charge_c
+)
 _BULK_SPEED = 450.0
 _BULK_AZIMUTH_DEG = 5.0
 _BULK_ELEVATION_DEG = -10.0
 
-_EFFECTIVE_AREA_CM2_TO_KM2 = 1.0 / (CENTIMETERS_PER_METER * METERS_PER_KILOMETER) ** 2
+_EFFECTIVE_AREA_CM2_TO_KM2 = 1.0 / 1e5**2
 _SPEED_RATIO_MIN = 0.9
 _SPEED_RATIO_MAX = 1.1
+
+
+def load_response_grid(esa_voltage: float) -> MeasurementSpeciesResponse:
+    """He+ response at one ESA voltage from the bundled calibration files."""
+    calibration = SwapiResponseCalibration.from_bundled_files()
+    passband_fit_table = calibration.passband_fit_table
+    return MeasurementSpeciesResponse(
+        esa_voltage=esa_voltage,
+        mass_kg=_SPECIES.mass_kg,
+        charge_c=_SPECIES.charge_c,
+        central_speed=float(passband_center_speed(esa_voltage, _SPECIES)),
+        adjusted_central_effective_area=float(
+            calibration.central_effective_area_table.evaluate(
+                esa_voltage, datetime(2026, 1, 1), _SPECIES
+            )
+        ),
+        sg_passband=passband_fit_table.evaluate_passband(esa_voltage, "SG"),
+        oa_passband=passband_fit_table.evaluate_passband(esa_voltage, "OA"),
+        azimuthal_transmission=calibration.azimuthal_transmission,
+        inertial_to_swapi=np.eye(3),
+    )
 
 
 def shell_integral_h(
@@ -88,7 +105,9 @@ def shell_integral_h(
 
     # Right-handed orthonormal frame with bulk_direction as polar axis.
     e_in_xy = np.array([-math.cos(bulk_azimuth), math.sin(bulk_azimuth), 0.0])
-    rotation = np.column_stack([e_in_xy, np.cross(bulk_direction, e_in_xy), bulk_direction])
+    rotation = np.column_stack(
+        [e_in_xy, np.cross(bulk_direction, e_in_xy), bulk_direction]
+    )
 
     def integrate(passband, azimuth_min_deg, azimuth_max_deg):
         return dblquad(
@@ -140,21 +159,30 @@ def _shell_integrand(
     local_x = sin_alpha * math.cos(beta)
     local_y = sin_alpha * math.sin(beta)
     local_z = math.cos(alpha)
-    shell_x = rotation[0, 0] * local_x + rotation[0, 1] * local_y + rotation[0, 2] * local_z
-    shell_y = rotation[1, 0] * local_x + rotation[1, 1] * local_y + rotation[1, 2] * local_z
-    shell_z = rotation[2, 0] * local_x + rotation[2, 1] * local_y + rotation[2, 2] * local_z
+    shell_x = (
+        rotation[0, 0] * local_x + rotation[0, 1] * local_y + rotation[0, 2] * local_z
+    )
+    shell_y = (
+        rotation[1, 0] * local_x + rotation[1, 1] * local_y + rotation[1, 2] * local_z
+    )
+    shell_z = (
+        rotation[2, 0] * local_x + rotation[2, 1] * local_y + rotation[2, 2] * local_z
+    )
     vx = velocity[0] + v_prime * shell_x
     vy = velocity[1] + v_prime * shell_y
     vz = velocity[2] + v_prime * shell_z
-    speed = math.sqrt(vx * vx + vy * vy + vz * vz)
-    azimuth_deg, elevation_deg = velocity_components_to_angles_in_instrument_frame(vx, vy, vz)
+    speed, azimuth_deg, elevation_deg = cartesian_flow_to_spherical_look(vx, vy, vz)
     if not (azimuth_min_deg <= azimuth_deg <= azimuth_max_deg):
         return 0.0
     effective_area = (
-        response_grid.central_effective_area
+        response_grid.adjusted_central_effective_area
         * _EFFECTIVE_AREA_CM2_TO_KM2
-        * interpolate_passband(passband, elevation_deg, speed / response_grid.central_speed)
-        * interpolate_azimuthal_transmission(response_grid.azimuthal_transmission, azimuth_deg)
+        * interpolate_passband(
+            passband, elevation_deg, speed / response_grid.central_speed
+        )
+        * interpolate_azimuthal_transmission(
+            response_grid.azimuthal_transmission, azimuth_deg
+        )
     )
     # H is an angular integral (docs convention); dα dβ comes from dblquad, so
     # only the sin α solid-angle factor is multiplied in here.
@@ -181,12 +209,8 @@ def _worker_compute(v_prime):
 
 
 def main():
-    print(f"Loading SWAPI response and warming cache at V={_ESA_VOLTAGE}...", flush=True)
-    swapi_response = load_swapi_response(warm_cache_voltages=np.array([_ESA_VOLTAGE]))
-    response_grid = swapi_response.get_response_grid(
-        esa_voltage=_ESA_VOLTAGE,
-        mass_per_charge_m_p_per_e=_MASS_PER_CHARGE,
-    )
+    print(f"Loading SWAPI response at V={_ESA_VOLTAGE}...", flush=True)
+    response_grid = load_response_grid(_ESA_VOLTAGE)
 
     v_prime_min, v_prime_max = solar_wind_frame_speed_range(
         response_grid.central_speed, _BULK_SPEED

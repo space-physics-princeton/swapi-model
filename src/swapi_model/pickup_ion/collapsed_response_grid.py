@@ -1,33 +1,34 @@
+"""Collapse the SWAPI response into a matrix for a fixed SW-frame speed grid."""
+
 from __future__ import annotations
 
 import math
+from datetime import datetime
 from typing import NamedTuple
 
 import numba
 import numpy as np
 from numpy.typing import NDArray
 
-from imap_l3_processing.constants import (
-    CENTIMETERS_PER_METER,
-    METERS_PER_KILOMETER,
-)
-from imap_l3_processing.swapi.l3a.science.pickup_ion.uniform_speed_grid import (
-    UniformSpeedGrid,
-)
-from imap_l3_processing.swapi.l3a.utils import (
-    velocity_components_to_angles_in_instrument_frame,
-)
-from imap_l3_processing.swapi.response.azimuthal_transmission import (
+from swapi_model.constants import Species
+from swapi_model.look_angles import cartesian_flow_to_spherical_look
+from swapi_model.pickup_ion.uniform_speed_grid import UniformSpeedGrid
+from swapi_model.response.azimuthal_transmission import (
     interpolate_azimuthal_transmission,
 )
-from imap_l3_processing.swapi.response.passband_grid import interpolate_passband
-from imap_l3_processing.swapi.response.swapi_response import ResponseGrid, SwapiResponse
-from imap_l3_processing.swapi.species import Species
+from swapi_model.response.calibration import SwapiResponseCalibration
+from swapi_model.response.measurement_species_response import (
+    MeasurementSpeciesResponse,
+    passband_center_speed,
+)
+from swapi_model.response.passband import interpolate_passband
 
 
 class ChunkCollapsedResponse(NamedTuple):
     speed_grid: UniformSpeedGrid  # shared v' grid of N cells
-    bin_weights: NDArray[float]  # (n_sweeps, n_steps, N); count_rate = bin_weights @ f(v')
+    bin_weights: NDArray[
+        float
+    ]  # (n_sweeps, n_steps, N); count_rate = bin_weights @ f(v')
 
 
 class CollapsedResponseGrid(NamedTuple):
@@ -40,25 +41,56 @@ _SPEED_RATIO_RESOLUTION = 32
 
 
 def build_chunk_collapsed_response(
-    swapi_response: SwapiResponse,
+    calibration: SwapiResponseCalibration,
     voltages_v: NDArray,
-    bulk_sw_per_bin_kms: NDArray,
-    time_as_tt2000: int,
+    velocity_inertial_sc: NDArray,
+    inertial_to_swapi: NDArray,
+    epoch: datetime,
     species: Species,
     cutoff_speed_max_kms: float,
 ) -> ChunkCollapsedResponse:
     """
-    Input shapes:
-        voltages_v: (n_steps,), ESA voltage setting [V].
-        bulk_sw_per_bin_kms: (n_sweeps, n_steps, 3), bulk SW velocity vector
-            (x, y, z) [km/s] in the SWAPI instrument frame.
+    Build the collapsed response for a chunk.
+
+    Parameters
+    ----------
+    calibration : SwapiResponseCalibration
+        Instrument calibration data.
+    voltages_v : numpy.ndarray
+        ESA voltage magnitude (in volts) of each step (n_steps,).
+    velocity_inertial_sc : numpy.ndarray
+        Bulk solar wind velocity relative to the spacecraft in the inertial frame in
+        km/s (3,).
+    inertial_to_swapi : numpy.ndarray
+        Rotation matrix from an inertial frame to the SWAPI frame of each measurement
+        (n_sweeps, n_steps, 3, 3).
+    epoch : datetime.datetime
+        UTC time of the chunk, used for the relative efficiency.
+    species : Species
+        Ion species.
+    cutoff_speed_max_kms : float
+        Upper end of the solar wind frame speed grid in km/s. The cutoff speeds
+        passed to ``calculate_coincidence_rate`` should be below this.
+
+    Returns
+    -------
+    ChunkCollapsedResponse
+        The collapsed response for the chunk.
     """
     voltages_v = np.asarray(voltages_v, dtype=float)
-    bulk_sw_per_bin_kms = np.asarray(bulk_sw_per_bin_kms, dtype=float)
-    n_sweeps, n_steps, _ = bulk_sw_per_bin_kms.shape
+    # fixed dtype and layout avoid numba recompilation of _collapse_response
+    rotations = np.array(inertial_to_swapi, dtype=float, order="C")
+    n_sweeps, n_steps, _, _ = rotations.shape
     if voltages_v.shape != (n_steps,):
-        raise ValueError(f"voltages_v shape {voltages_v.shape} must match n_steps={n_steps}")
-    bulk_speeds = np.linalg.norm(bulk_sw_per_bin_kms, axis=-1)  # (n_sweeps, n_steps)
+        raise ValueError(
+            f"voltages_v shape {voltages_v.shape} must match n_steps={n_steps}"
+        )
+    bulk_sw_per_bin_kms = rotations @ np.asarray(velocity_inertial_sc, dtype=float)
+    central_speeds = passband_center_speed(voltages_v, species)
+    areas = calibration.central_effective_area_table.evaluate(
+        voltages_v, np.full(n_steps, epoch), species
+    )
+    passband_fit_table = calibration.passband_fit_table
 
     speed_grid = UniformSpeedGrid(cutoff_speed_max_kms)
     integration_weights = speed_grid.spherical_shell_integration_weights
@@ -68,13 +100,20 @@ def build_chunk_collapsed_response(
         for step_index in range(n_steps):
             voltage = float(voltages_v[step_index])
             bulk_vec = bulk_sw_per_bin_kms[sweep_index, step_index]
-            bulk_speed = float(bulk_speeds[sweep_index, step_index])
-            bulk_azimuth_deg, bulk_elevation_deg = (
-                velocity_components_to_angles_in_instrument_frame(
-                    bulk_vec[0], bulk_vec[1], bulk_vec[2]
-                )
+            bulk_speed, bulk_azimuth_deg, bulk_elevation_deg = (
+                cartesian_flow_to_spherical_look(bulk_vec[0], bulk_vec[1], bulk_vec[2])
             )
-            response_grid = swapi_response.get_response_grid(time_as_tt2000, voltage, species)
+            response_grid = MeasurementSpeciesResponse(
+                esa_voltage=voltage,
+                mass_kg=float(species.mass_kg),
+                charge_c=float(species.charge_c),
+                central_speed=float(central_speeds[step_index]),
+                adjusted_central_effective_area=float(areas[step_index]),
+                sg_passband=passband_fit_table.evaluate_passband(voltage, "SG"),
+                oa_passband=passband_fit_table.evaluate_passband(voltage, "OA"),
+                azimuthal_transmission=calibration.azimuthal_transmission,
+                inertial_to_swapi=rotations[sweep_index, step_index],
+            )
             collapsed = build_collapsed_response_grid(
                 response_grid,
                 bulk_speed,
@@ -82,13 +121,15 @@ def build_chunk_collapsed_response(
                 bulk_elevation_deg,
                 speed_in_sw_frame=speed_grid.centers,
             )
-            bin_weights[sweep_index, step_index, :] = collapsed.values * integration_weights
+            bin_weights[sweep_index, step_index, :] = (
+                collapsed.values * integration_weights
+            )
 
     return ChunkCollapsedResponse(speed_grid=speed_grid, bin_weights=bin_weights)
 
 
 def build_collapsed_response_grid(
-    response_grid: ResponseGrid,
+    response_grid: MeasurementSpeciesResponse,
     bulk_speed: float,
     bulk_azimuth: float,
     bulk_elevation: float,
@@ -96,7 +137,9 @@ def build_collapsed_response_grid(
 ) -> CollapsedResponseGrid:
     speed_in_sw_frame = np.asarray(speed_in_sw_frame, dtype=float)
     if speed_in_sw_frame.ndim != 1:
-        raise ValueError(f"speed_in_sw_frame shape {speed_in_sw_frame.shape} must be 1D")
+        raise ValueError(
+            f"speed_in_sw_frame shape {speed_in_sw_frame.shape} must be 1D"
+        )
 
     v_prime_min, v_prime_max = solar_wind_frame_speed_range(
         response_grid.central_speed, float(bulk_speed)
@@ -132,13 +175,13 @@ def solar_wind_frame_speed_range(
 @numba.njit(fastmath=True)
 def _collapse_response(
     speed_in_sw_frame: NDArray,
-    response_grid: ResponseGrid,
+    response_grid: MeasurementSpeciesResponse,
     bulk_speed: float,
     bulk_azimuth: float,
     bulk_elevation: float,
 ):
     central_effective_area_km2 = (
-        response_grid.central_effective_area / (CENTIMETERS_PER_METER * METERS_PER_KILOMETER) ** 2
+        response_grid.adjusted_central_effective_area / 1e5**2  # cm^2 -> km^2
     )
     central_speed = float(response_grid.central_speed)
     cos_bulk_elevation = math.cos(math.radians(bulk_elevation))
@@ -176,7 +219,9 @@ def _collapse_response(
 
             for i in range(speed_in_sw_frame.shape[0]):
                 v_prime = speed_in_sw_frame[i]
-                cos_angle = (speed**2 + bulk_speed**2 - v_prime**2) / (2.0 * speed * bulk_speed)
+                cos_angle = (speed**2 + bulk_speed**2 - v_prime**2) / (
+                    2.0 * speed * bulk_speed
+                )
 
                 cos_delta_azimuth = (cos_angle - sin_elevation * sin_bulk_elevation) / (
                     cos_elevation * cos_bulk_elevation

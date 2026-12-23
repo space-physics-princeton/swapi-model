@@ -2,9 +2,7 @@ import unittest
 
 import numpy as np
 
-from imap_l3_processing.swapi.l3a.science.pickup_ion.uniform_speed_grid import (
-    UniformSpeedGrid,
-)
+from swapi_model.pickup_ion.uniform_speed_grid import UniformSpeedGrid
 
 
 class UniformSpeedGridTest(unittest.TestCase):

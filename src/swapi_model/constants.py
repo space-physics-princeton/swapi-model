@@ -2,7 +2,13 @@
 
 from enum import Enum
 
-from scipy.constants import e, electron_mass, physical_constants, proton_mass
+from scipy.constants import (
+    astronomical_unit,
+    e,
+    electron_mass,
+    physical_constants,
+    proton_mass,
+)
 
 NUM_PACKETS_PER_SWEEP = 12
 NUM_ENERGY_STEPS = 72
@@ -20,6 +26,14 @@ NOMINAL_K_FACTOR = 1.93
 
 # Raw MACRO_RUNNING value indicating the gain test macro is running
 MACRO_RUNNING_GAIN_TEST_VALUE = 5
+
+# approximate instrument background rate in counts/s
+SWAPI_BACKGROUND_RATE = 0.1
+
+# pickup ion cooling index, assuming adiabatic cooling
+SWAPI_PUI_COOLING_INDEX = 1.5
+
+ONE_AU_IN_KM = astronomical_unit / 1e3
 
 
 class Species(Enum):

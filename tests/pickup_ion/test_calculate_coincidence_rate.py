@@ -1,7 +1,7 @@
 """Compare `calculate_coincidence_rate` against the independent PUI reference CSV.
 
-The reference (`scripts/swapi/pui_xarray_reference.py`) integrates the same PUI
-forward model in solar-wind-frame velocity space, with the radial grid ending at
+The reference (`scripts/swapi/pui_xarray_reference.py` in imap_L3_processing)
+integrates the same PUI forward model in solar-wind-frame velocity space, with the radial grid ending at
 the exact cutoff speed so the filled-shell edge is the integration boundary
 rather than a step inside the integrand. At the parameters baked into that
 script, the production kernel's per-ESA-voltage coincidence rate should agree
@@ -13,26 +13,27 @@ very low rates (covered by `atol`).
 """
 
 import unittest
+from datetime import datetime
+from pathlib import Path
 
 import numpy as np
 import pandas as pd
 
-from imap_l3_processing.constants import ONE_AU_IN_KM
-from imap_l3_processing.swapi.l3a.science.pickup_ion.calculate_coincidence_rate import (
+from swapi_model.constants import ONE_AU_IN_KM, Species
+from swapi_model.pickup_ion.calculate_coincidence_rate import (
     calculate_coincidence_rate,
 )
-from imap_l3_processing.swapi.l3a.science.pickup_ion.collapsed_response_grid import (
+from swapi_model.pickup_ion.collapsed_response_grid import (
     build_chunk_collapsed_response,
 )
-from imap_l3_processing.swapi.l3a.science.pickup_ion.density_of_neutral_helium_lookup_table import (
+from swapi_model.pickup_ion.density_of_neutral_helium_lookup_table import (
     DensityOfNeutralHeliumLookupTable,
 )
-from imap_l3_processing.swapi.species import Species
-from tests.swapi._helpers import NOMINAL_TEST_EPOCH_TT2000, load_swapi_response
-from tests.test_helpers import get_test_data_path, get_test_instrument_team_data_path
+from swapi_model.response.calibration import SwapiResponseCalibration
 
-_REFERENCE_CSV_PATH = get_test_data_path("swapi/pui_count_rate_reference.csv")
-_DENSITY_LUT_PATH = get_test_instrument_team_data_path("swapi/density-of-neutral-helium-lut.dat")
+_REFERENCE_CSV_PATH = (
+    Path(__file__).parents[1] / "reference" / "pui-count-rate-reference.csv"
+)
 
 # Must match scripts/swapi/pui_xarray_reference.py so the production kernel is
 # evaluated at the same point as the precomputed reference CSV.
@@ -52,7 +53,7 @@ class CalculateCoincidenceRateAgainstReferenceTest(unittest.TestCase):
         voltage_v = reference.iloc[:, 0].to_numpy()
         reference_rate_hz = reference.iloc[:, 1].to_numpy()
 
-        lut = DensityOfNeutralHeliumLookupTable.from_file(_DENSITY_LUT_PATH)
+        lut = DensityOfNeutralHeliumLookupTable.from_bundled_file()
 
         # Single (sweep, step) bulk-SW vector in IMAP_SWAPI. SWAPI v̂ convention:
         # (−cos θ sin φ, −cos θ cos φ, −sin θ).
@@ -65,14 +66,13 @@ class CalculateCoincidenceRateAgainstReferenceTest(unittest.TestCase):
                 -np.sin(sw_el_rad),
             ]
         )
-        bulk_sw_per_bin = np.broadcast_to(bulk_vec, (1, voltage_v.size, 3)).copy()
 
-        swapi_response = load_swapi_response(warm_cache_voltages=voltage_v.astype(float))
         chunk_response = build_chunk_collapsed_response(
-            swapi_response=swapi_response,
+            calibration=SwapiResponseCalibration.from_bundled_files(),
             voltages_v=voltage_v.astype(float),
-            bulk_sw_per_bin_kms=bulk_sw_per_bin,
-            time_as_tt2000=NOMINAL_TEST_EPOCH_TT2000,
+            velocity_inertial_sc=bulk_vec,
+            inertial_to_swapi=np.broadcast_to(np.eye(3), (1, voltage_v.size, 3, 3)),
+            epoch=datetime(2026, 1, 1),
             species=Species.HELIUM_PLUS,
             cutoff_speed_max_kms=_CUTOFF_SPEED_KMS,
         )
@@ -90,7 +90,9 @@ class CalculateCoincidenceRateAgainstReferenceTest(unittest.TestCase):
         # rtol covers the deep-falloff collapse difference (production reads a
         # few percent low there); atol covers the low-rate tail where the two
         # quadratures' relative spread is large but absolute rates are tiny.
-        np.testing.assert_allclose(production_rate_hz, reference_rate_hz, atol=0.1, rtol=0.03)
+        np.testing.assert_allclose(
+            production_rate_hz, reference_rate_hz, atol=0.1, rtol=0.03
+        )
 
 
 if __name__ == "__main__":

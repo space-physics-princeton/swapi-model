@@ -1,13 +1,13 @@
+"""Count rates of He+ pickup ions."""
+
 import numpy as np
 from numpy.typing import NDArray
 
-from imap_l3_processing.swapi.l3a.science.pickup_ion.collapsed_response_grid import (
-    ChunkCollapsedResponse,
-)
-from imap_l3_processing.swapi.l3a.science.pickup_ion.density_of_neutral_helium_lookup_table import (
+from swapi_model.pickup_ion.collapsed_response_grid import ChunkCollapsedResponse
+from swapi_model.pickup_ion.density_of_neutral_helium_lookup_table import (
     DensityOfNeutralHeliumLookupTable,
 )
-from imap_l3_processing.swapi.l3a.science.pickup_ion.vasyliunas_siscoe_distribution import (
+from swapi_model.pickup_ion.vasyliunas_siscoe_distribution import (
     vasyliunas_siscoe_vdf,
 )
 
@@ -22,6 +22,25 @@ def calculate_coincidence_rate(
     solar_wind_speed_inertial_frame: float,
     density_of_neutral_helium_lookup_table: DensityOfNeutralHeliumLookupTable,
 ) -> NDArray:
+    """
+    Compute the ideal (pre-deadtime) count rates of He+ pickup ions.
+
+    Parameters
+    ----------
+    chunk_response : ChunkCollapsedResponse
+        Instrument response from ``build_chunk_collapsed_response``.
+    ionization_rate, cutoff_speed, distance, inflow_angle : float
+        See ``vasyliunas_siscoe_vdf``.
+    solar_wind_speed_inertial_frame : float
+        See ``vasyliunas_siscoe_vdf``.
+    density_of_neutral_helium_lookup_table : DensityOfNeutralHeliumLookupTable
+        See ``vasyliunas_siscoe_vdf``.
+
+    Returns
+    -------
+    numpy.ndarray
+        Ideal coincidence rates in counts/s (n_sweeps, n_steps).
+    """
     f_pui = vasyliunas_siscoe_vdf(
         chunk_response.speed_grid,
         ionization_rate=ionization_rate,

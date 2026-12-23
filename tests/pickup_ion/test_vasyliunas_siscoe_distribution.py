@@ -1,26 +1,18 @@
 import unittest
-from pathlib import Path
 from unittest.mock import patch
 
 import numpy as np
 
-import imap_l3_processing
-from imap_l3_processing.constants import ONE_AU_IN_KM
-from imap_l3_processing.swapi.constants import SWAPI_PUI_COOLING_INDEX
-from imap_l3_processing.swapi.l3a.science.pickup_ion.density_of_neutral_helium_lookup_table import (
+from swapi_model.constants import ONE_AU_IN_KM, SWAPI_PUI_COOLING_INDEX
+from swapi_model.pickup_ion.density_of_neutral_helium_lookup_table import (
     DensityOfNeutralHeliumLookupTable,
 )
-from imap_l3_processing.swapi.l3a.science.pickup_ion.uniform_speed_grid import (
-    UniformSpeedGrid,
-)
-from imap_l3_processing.swapi.l3a.science.pickup_ion.vasyliunas_siscoe_distribution import (
+from swapi_model.pickup_ion.uniform_speed_grid import UniformSpeedGrid
+from swapi_model.pickup_ion.vasyliunas_siscoe_distribution import (
     vasyliunas_siscoe_vdf,
 )
-from tests.test_helpers import NumpyArrayMatcher
 
-_VASYLIUNAS_SISCOE_MODULE = (
-    "imap_l3_processing.swapi.l3a.science.pickup_ion.vasyliunas_siscoe_distribution"
-)
+_VASYLIUNAS_SISCOE_MODULE = "swapi_model.pickup_ion.vasyliunas_siscoe_distribution"
 
 _IONIZATION_RATE_HZ = 0.47
 _SOLAR_WIND_SPEED_INERTIAL_KMS = 456.0
@@ -30,17 +22,23 @@ _INFLOW_ANGLE_DEG = 13.0
 _SPEED_GRID = UniformSpeedGrid(600.0)
 
 
+class NumpyArrayMatcher:
+    """Compare arrays by value in ``Mock.assert_called_with``."""
+
+    def __init__(self, array):
+        self.array = array
+
+    def __eq__(self, other):
+        return np.array_equal(self.array, other)
+
+    def __repr__(self):
+        return repr(self.array)
+
+
 class VasyliunasSiscoeVdfTest(unittest.TestCase):
     def setUp(self) -> None:
-        density_lut_path = (
-            Path(imap_l3_processing.__file__).parent.parent
-            / "tests"
-            / "test_data"
-            / "swapi"
-            / "imap_swapi_l2_density-of-neutral-helium-lut-text-not-cdf_20241023_v002.cdf"
-        )
-        self.density_of_neutral_helium_lookup_table = DensityOfNeutralHeliumLookupTable.from_file(
-            density_lut_path
+        self.density_of_neutral_helium_lookup_table = (
+            DensityOfNeutralHeliumLookupTable.from_bundled_file()
         )
 
     def _evaluate(self, cutoff_speed: float) -> np.ndarray:
@@ -75,7 +73,8 @@ class VasyliunasSiscoeVdfTest(unittest.TestCase):
         cutoff_index = 300
         fraction_below_cutoff = 0.3
         cutoff_speed = float(
-            _SPEED_GRID.centers[cutoff_index] + (fraction_below_cutoff - 0.5) * _SPEED_GRID.spacing
+            _SPEED_GRID.centers[cutoff_index]
+            + (fraction_below_cutoff - 0.5) * _SPEED_GRID.spacing
         )
 
         result = self._evaluate(cutoff_speed)
@@ -106,7 +105,9 @@ class VasyliunasSiscoeVdfTest(unittest.TestCase):
         np.testing.assert_allclose(result, expected, rtol=1e-12)
 
     @patch(f"{_VASYLIUNAS_SISCOE_MODULE}.DensityOfNeutralHeliumLookupTable.density")
-    def test_returns_the_uncut_filled_shell_when_the_cutoff_is_above_the_grid(self, mock_density):
+    def test_returns_the_uncut_filled_shell_when_the_cutoff_is_above_the_grid(
+        self, mock_density
+    ):
         mock_density.return_value = 1
         cutoff_speed = float(_SPEED_GRID.centers[-1] + _SPEED_GRID.spacing)
 

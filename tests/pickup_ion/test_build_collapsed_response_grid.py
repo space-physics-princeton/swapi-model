@@ -3,29 +3,22 @@ from pathlib import Path
 
 import numpy as np
 import pandas as pd
-
-from imap_l3_processing.swapi.l3a.science.pickup_ion.collapsed_response_grid import (
-    build_collapsed_response_grid,
+from reference.collapsed_response_grid_reference import (
+    load_response_grid,
+    shell_integral_h,
 )
-from imap_l3_processing.swapi.species import Species
-from scripts.swapi.generate_collapsed_response_grid_reference import shell_integral_h
-from tests.swapi._helpers import (
-    NOMINAL_TEST_EPOCH_TT2000,
-    build_default_v_prime_grid_kms,
-    load_swapi_response,
+
+from swapi_model.pickup_ion.collapsed_response_grid import (
+    build_collapsed_response_grid,
+    solar_wind_frame_speed_range,
 )
 
 _REFERENCE_CSV_PATH = (
-    Path(__file__).resolve().parents[4]
-    / "test_data"
-    / "swapi"
-    / "collapsed_response_grid_reference.csv"
+    Path(__file__).parents[1] / "reference" / "collapsed-response-grid-reference.csv"
 )
 
-# Must match the fixed condition baked into the reference CSV (see
-# scripts/swapi/generate_collapsed_response_grid_reference.py).
+# see tests/reference/collapsed_response_grid_reference.py
 _ESA_VOLTAGE = 5000.0
-_SPECIES = Species.HELIUM_PLUS
 _BULK_SPEED = 450.0
 _BULK_AZIMUTH = 5.0
 _BULK_ELEVATION = -10.0
@@ -34,16 +27,16 @@ _BULK_ELEVATION = -10.0
 class BuildCollapsedResponseGridTest(unittest.TestCase):
     @classmethod
     def setUpClass(cls):
-        swapi_response = load_swapi_response(warm_cache_voltages=np.array([_ESA_VOLTAGE]))
-        cls.response_grid = swapi_response.get_response_grid(
-            NOMINAL_TEST_EPOCH_TT2000, _ESA_VOLTAGE, _SPECIES
-        )
+        cls.response_grid = load_response_grid(_ESA_VOLTAGE)
         reference = pd.read_csv(_REFERENCE_CSV_PATH, comment="#")
         cls.reference_v_prime = reference["v_prime_kms"].to_numpy()
         cls.reference_h = reference["h_truth_km3_per_s"].to_numpy()
 
     def test_grid_matches_precomputed_shell_integral_reference(self):
-        speed_in_sw_frame = build_default_v_prime_grid_kms(self.response_grid, _BULK_SPEED)
+        v_prime_min, v_prime_max = solar_wind_frame_speed_range(
+            self.response_grid.central_speed, _BULK_SPEED
+        )
+        speed_in_sw_frame = np.linspace(v_prime_min, v_prime_max, 128)
         collapsed = build_collapsed_response_grid(
             self.response_grid,
             bulk_speed=_BULK_SPEED,
@@ -65,7 +58,9 @@ class BuildCollapsedResponseGridTest(unittest.TestCase):
             msg="production v' axis upper endpoint must match reference",
         )
 
-        h_truth = np.interp(collapsed.speed_in_sw_frame, self.reference_v_prime, self.reference_h)
+        h_truth = np.interp(
+            collapsed.speed_in_sw_frame, self.reference_v_prime, self.reference_h
+        )
 
         # Compare only where the reference is meaningfully above the noise
         # floor. Near v' extremes both implementations differ in their
@@ -77,7 +72,9 @@ class BuildCollapsedResponseGridTest(unittest.TestCase):
         trusted = h_truth > 0.05 * peak
         self.assertGreater(trusted.sum(), 16, "trusted region too small")
 
-        rel_err = np.abs(collapsed.values[trusted] - h_truth[trusted]) / h_truth[trusted]
+        rel_err = (
+            np.abs(collapsed.values[trusted] - h_truth[trusted]) / h_truth[trusted]
+        )
         worst = int(np.argmax(rel_err))
         worst_index = int(np.flatnonzero(trusted)[worst])
         self.assertLess(
@@ -115,10 +112,7 @@ class BuildCollapsedResponseGridTest(unittest.TestCase):
         # dblquad truth — while sr_idx 21 is still inside the passband-filter
         # cutoff (passband > 1e-3) so the cos guard genuinely activates.
         esa_voltage = 10000.0
-        swapi_response = load_swapi_response(warm_cache_voltages=np.array([esa_voltage]))
-        response_grid = swapi_response.get_response_grid(
-            NOMINAL_TEST_EPOCH_TT2000, esa_voltage, _SPECIES
-        )
+        response_grid = load_response_grid(esa_voltage)
         bulk_speed = _BULK_SPEED
         central_speed = response_grid.central_speed
 
@@ -129,7 +123,9 @@ class BuildCollapsedResponseGridTest(unittest.TestCase):
         cos_delta_azimuth_target = 1.0 - 5e-7
         cos_angle_target = cos_delta_azimuth_target * cos_elevation
         v_singular_kms = float(
-            np.sqrt(speed**2 + bulk_speed**2 - 2 * cos_angle_target * speed * bulk_speed)
+            np.sqrt(
+                speed**2 + bulk_speed**2 - 2 * cos_angle_target * speed * bulk_speed
+            )
         )
 
         collapsed = build_collapsed_response_grid(
