@@ -3,4 +3,9 @@ Forward model toolbox to model how SWAPI measures particle distributions
 
 ## Demo
 
-- `demos/l3a_vs_l2_solarwind.py` [![Open in molab](https://marimo.io/molab-shield.svg)](https://molab.marimo.io/github/space-physics-princeton/swapi-model/blob/main/demos/l3a_vs_l2_solarwind.py)
+- [`demos/l3a_vs_l2_solarwind.ipynb`](demos/l3a_vs_l2_solarwind.ipynb): L3a solar wind fits compared with L2 count rates
+
+To run locally:
+```sh
+uv run --group demo jupyter lab demos
+```

@@ -20,6 +20,14 @@ requires = ["uv_build>=0.13.7,<0.14.0"]
 build-backend = "uv_build"
 
 [dependency-groups]
+demo = [
+    "imap-data-access>=1.4.1",
+    "jupyterlab>=4.7.0",
+    "matplotlib>=3.11.2",
+    "requests>=2.34.2",
+    "spacepy>=0.8.0",
+    "spiceypy>=8.4.0",
+]
 dev = [
     "astropy>=8.0.3",
     "pytest>=9.2.0",
