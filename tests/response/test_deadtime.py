@@ -1,6 +1,6 @@
 import numpy as np
 
-from imap_processing.swapi.forward_model.response.deadtime import (
+from swapi_model.response.deadtime import (
     SWAPI_DEADTIME_S,
     correct_deadtime,
     deadtime_factor,

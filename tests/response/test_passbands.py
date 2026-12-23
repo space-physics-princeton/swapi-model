@@ -1,11 +1,9 @@
 import pytest
 
-from imap_processing.swapi.forward_model.response.passband import (
+from swapi_model.response.passband import (
     interpolate_passband,
     speed_ratio_range_at_elevation,
 )
-
-pytestmark = pytest.mark.external_test_data
 
 
 @pytest.mark.parametrize("aperture", ["SG", "OA"])

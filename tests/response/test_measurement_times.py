@@ -1,15 +1,13 @@
-import numpy as np
+from datetime import datetime
+
 import pytest
 
-from imap_processing.spice.time import str_yyyymmdd_to_ttj2000ns
-from imap_processing.swapi.constants import SWAPI_LIVETIME
-from imap_processing.swapi.forward_model.response.measurement_times import (
-    sweep_measurement_times,
-)
+from swapi_model.constants import SWAPI_LIVETIME
+from swapi_model.response.measurement_times import sweep_measurement_times
 
 
 def test_sweep_measurement_times():
-    sweep_start = int(str_yyyymmdd_to_ttj2000ns("20260101"))
+    sweep_start = datetime(2026, 1, 1)
     times = sweep_measurement_times(sweep_start)
 
     assert len(times) == 72
@@ -17,14 +15,11 @@ def test_sweep_measurement_times():
     ramp_up_s = step_spacing - SWAPI_LIVETIME
     livetime_center_offset = SWAPI_LIVETIME / 2
     for bin_index, time in enumerate(times):
-        assert isinstance(time, int)
+        assert isinstance(time, datetime)
 
         # center of the livetime that follows the voltage ramp-up.
         seconds_into_sweep = (
             bin_index * step_spacing + ramp_up_s + livetime_center_offset
         )
-        expected = seconds_into_sweep * 1e9
-        assert time - sweep_start == pytest.approx(expected, rel=0, abs=1)
-
-    # ensure evenly spaced with expected spacing
-    np.testing.assert_allclose(np.diff(times), step_spacing * 1e9, atol=1)
+        elapsed = (time - sweep_start).total_seconds()
+        assert elapsed == pytest.approx(seconds_into_sweep, rel=0, abs=1e-6)

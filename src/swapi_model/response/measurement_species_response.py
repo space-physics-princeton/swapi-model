@@ -7,11 +7,9 @@ from typing import NamedTuple, TypeVar, cast
 import numpy as np
 import numpy.typing as npt
 
-from imap_processing.swapi.constants import SIMION_K_FACTOR, Species
-from imap_processing.swapi.forward_model.response.azimuthal_transmission import (
-    AzimuthalTransmissionTable,
-)
-from imap_processing.swapi.forward_model.response.passband import PassbandGrid
+from swapi_model.constants import SIMION_K_FACTOR, Species
+from swapi_model.response.azimuthal_transmission import AzimuthalTransmissionTable
+from swapi_model.response.passband import PassbandGrid
 
 
 class MeasurementSpeciesResponse(NamedTuple):
@@ -25,8 +23,6 @@ class MeasurementSpeciesResponse(NamedTuple):
     ----------
     esa_voltage : float
         ESA voltage magnitude of the measurement in V.
-    epoch : int
-        Measurement time in TT J2000 ns.
     mass_kg : float
         Species mass in kg.
     charge_c : float
@@ -49,7 +45,6 @@ class MeasurementSpeciesResponse(NamedTuple):
     """
 
     esa_voltage: float
-    epoch: int
     mass_kg: float
     charge_c: float
     central_speed: float

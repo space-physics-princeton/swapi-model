@@ -3,15 +3,12 @@
 from __future__ import annotations
 
 from dataclasses import dataclass
+from importlib.resources import as_file, files
 from pathlib import Path
 
-from imap_processing.swapi.forward_model.response.azimuthal_transmission import (
-    AzimuthalTransmissionTable,
-)
-from imap_processing.swapi.forward_model.response.central_effective_area import (
-    CentralEffectiveAreaTable,
-)
-from imap_processing.swapi.forward_model.response.passband_fit import PassbandFitTable
+from swapi_model.response.azimuthal_transmission import AzimuthalTransmissionTable
+from swapi_model.response.central_effective_area import CentralEffectiveAreaTable
+from swapi_model.response.passband_fit import PassbandFitTable
 
 
 @dataclass(frozen=True)
@@ -32,6 +29,27 @@ class SwapiResponseCalibration:
     passband_fit_table: PassbandFitTable
     central_effective_area_table: CentralEffectiveAreaTable
     azimuthal_transmission: AzimuthalTransmissionTable
+
+    @classmethod
+    def from_bundled_files(cls) -> SwapiResponseCalibration:
+        """
+        Parse the ancillary files bundled with the package.
+
+        Returns
+        -------
+        SwapiResponseCalibration
+            The calibration data.
+        """
+        with as_file(files("swapi_model") / "data") as data:
+            return cls.from_files(
+                passband_fit_coefficients_path=data
+                / "imap_swapi_passband-fit-coefficients_20250924_v001.csv",
+                central_effective_area_path=data
+                / "imap_swapi_central-effective-area_20250924_v001.csv",
+                efficiency_path=data / "imap_swapi_efficiency-lut_20241020_v002.dat",
+                azimuthal_transmission_path=data
+                / "imap_swapi_azimuthal-transmission_20250924_v001.csv",
+            )
 
     @classmethod
     def from_files(

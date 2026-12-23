@@ -2,6 +2,8 @@
 
 from __future__ import annotations
 
+from collections.abc import Sequence
+from datetime import datetime
 from typing import Protocol
 
 import numba
@@ -9,14 +11,10 @@ import numpy as np
 import numpy.typing as npt
 from numba.typed import List as NumbaList
 
-from imap_processing.swapi.constants import Species
-from imap_processing.swapi.forward_model.maxwellian.integration import (
-    calculate_integral,
-)
-from imap_processing.swapi.forward_model.response.calibration import (
-    SwapiResponseCalibration,
-)
-from imap_processing.swapi.forward_model.response.measurement_species_response import (
+from swapi_model.constants import Species
+from swapi_model.maxwellian.integration import calculate_integral
+from swapi_model.response.calibration import SwapiResponseCalibration
+from swapi_model.response.measurement_species_response import (
     MeasurementSpeciesResponse,
     passband_center_speed,
 )
@@ -62,7 +60,7 @@ class MaxwellianModel(Protocol):
 
 def maxwellian_model(
     esa_voltages: npt.ArrayLike,
-    epochs: npt.ArrayLike,
+    epochs: Sequence[datetime] | npt.ArrayLike,
     species: Species,
     inertial_to_swapi: npt.ArrayLike,
     *,
@@ -75,8 +73,8 @@ def maxwellian_model(
     ----------
     esa_voltages : numpy.ndarray
         ESA voltage magnitude (in volts) for each measurement (n,).
-    epochs : numpy.ndarray
-        Measurement time in TT J2000 ns of each measurement (n,).
+    epochs : array_like of datetime.datetime
+        UTC time of each measurement (n,).
     species : Species
         Ion species.
     inertial_to_swapi : numpy.ndarray
@@ -102,7 +100,6 @@ def maxwellian_model(
             "ESA voltage magnitudes must be positive and finite, got "
             f"{esa_voltages[invalid_voltages]}."
         )
-    epochs = np.asarray(epochs, dtype=np.int64)
     # C-ordered float64 for performance and stability reasons
     rotations = np.array(inertial_to_swapi, dtype=float, order="C")
     speeds = passband_center_speed(esa_voltages, species)
@@ -114,7 +111,6 @@ def maxwellian_model(
         [
             MeasurementSpeciesResponse(
                 esa_voltage=float(esa_voltages[i]),
-                epoch=int(epochs[i]),
                 mass_kg=float(species.mass_kg),
                 charge_c=float(species.charge_c),
                 central_speed=float(speeds[i]),

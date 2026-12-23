@@ -1,5 +1,6 @@
 """Generate maxwellian-reference-rates.csv."""
 
+from importlib.resources import as_file, files
 from pathlib import Path
 
 import numpy as np
@@ -8,7 +9,6 @@ import xarray as xr
 from astropy import constants as const
 from astropy import units as u
 
-LUT_PATH = Path(__file__).parents[2] / "lut"
 OUTPUT_PATH = Path(__file__).parent / "maxwellian-reference-rates.csv"
 
 K_FACTOR = 1.89
@@ -67,7 +67,8 @@ CASES = [
 
 def main() -> None:
     """Compute all cases and write the CSV."""
-    area_grid = effective_area_grid(LUT_PATH)
+    with as_file(files("swapi_model") / "data") as lut_path:
+        area_grid = effective_area_grid(lut_path)
 
     # rounded to the 4 significant digits written in the CSV header for reproducibility
     esa_voltages = np.array([float(f"{v:.3e}") for v in np.geomspace(10240, 51.81, 62)])

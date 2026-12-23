@@ -1,3 +1,4 @@
+from datetime import datetime
 from pathlib import Path
 
 import numpy as np
@@ -6,17 +7,10 @@ import pytest
 from scipy import differentiate
 from scipy.spatial.transform import Rotation
 
-from imap_processing.spice.time import et_to_ttj2000ns, str_to_et
-from imap_processing.swapi.constants import Species
-from imap_processing.swapi.forward_model.look_angles import (
-    spherical_look_to_cartesian_flow,
-)
-from imap_processing.swapi.forward_model.maxwellian.builder import (
-    maxwellian_model,
-)
-from imap_processing.swapi.forward_model.response.deadtime import deadtime_factor
-
-pytestmark = pytest.mark.external_test_data
+from swapi_model.constants import Species
+from swapi_model.look_angles import spherical_look_to_cartesian_flow
+from swapi_model.maxwellian.builder import maxwellian_model
+from swapi_model.response.deadtime import deadtime_factor
 
 REFERENCE_RATES = pd.read_csv(
     Path(__file__).parent / "reference" / "maxwellian-reference-rates.csv"
@@ -40,7 +34,7 @@ def test_maxwellian_model_matches_reference(
     bulk_elevation,
 ):
     esa_voltages = REFERENCE_RATES.columns.astype(float).to_numpy()
-    epoch = int(et_to_ttj2000ns(str_to_et("2026-01-01T00:00:00")))
+    epoch = datetime(2026, 1, 1)
     measurement_times = np.full(esa_voltages.size, epoch)
     # TODO (#3718) use non-constant rotation matrices or add a separate test for that
     inertial_to_swapi = np.broadcast_to(np.eye(3), (esa_voltages.size, 3, 3))
@@ -106,7 +100,7 @@ def test_maxwellian_model_jacobian_matches_finite_differences(
     bulk_elevation,
 ):
     esa_voltages = REFERENCE_RATES.columns.astype(float).to_numpy()
-    epoch = int(et_to_ttj2000ns(str_to_et("2026-01-01T00:00:00")))
+    epoch = datetime(2026, 1, 1)
     model = maxwellian_model(
         esa_voltages=esa_voltages,
         epochs=np.full(esa_voltages.size, epoch),
@@ -153,7 +147,7 @@ def test_maxwellian_model_jacobian_matches_finite_differences(
 def reference_model(swapi_calibration):
     """Model for the reference's voltages."""
     esa_voltages = REFERENCE_RATES.columns.astype(float).to_numpy()
-    epoch = int(et_to_ttj2000ns(str_to_et("2026-01-01T00:00:00")))
+    epoch = datetime(2026, 1, 1)
     return maxwellian_model(
         esa_voltages=esa_voltages,
         epochs=np.full(esa_voltages.size, epoch),
@@ -234,7 +228,7 @@ def test_maxwellian_model_invalid_inputs_are_nan(
 @pytest.mark.parametrize("bad_voltage", [0.0, -100.0, np.nan, np.inf])
 def test_maxwellian_model_rejects_invalid_voltages(swapi_calibration, bad_voltage):
     esa_voltages = np.array([1000.0, bad_voltage])
-    epoch = int(et_to_ttj2000ns(str_to_et("2026-01-01T00:00:00")))
+    epoch = datetime(2026, 1, 1)
     with pytest.raises(
         ValueError, match="ESA voltage magnitudes must be positive and finite"
     ):

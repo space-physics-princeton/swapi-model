@@ -1,22 +1,13 @@
+from datetime import datetime, timedelta
+
 import pytest
 
-from imap_processing.spice.time import et_to_ttj2000ns, str_to_et
-from imap_processing.swapi.constants import Species
-from imap_processing.swapi.forward_model.response.central_effective_area import (
-    CentralEffectiveAreaTable,
-)
-
-pytestmark = pytest.mark.external_test_data
+from swapi_model.constants import Species
 
 
-def test_central_effective_area(swapi_test_data_path):
-    table = CentralEffectiveAreaTable.from_files(
-        central_effective_area_path=swapi_test_data_path
-        / "lut/imap_swapi_central-effective-area_20250924_v001.csv",
-        efficiency_path=swapi_test_data_path
-        / "lut/imap_swapi_efficiency-lut_20241020_v002.dat",
-    )
-    epoch = et_to_ttj2000ns(str_to_et("2026-01-01"))
+def test_central_effective_area(swapi_calibration):
+    table = swapi_calibration.central_effective_area_table
+    epoch = datetime(2026, 1, 1)
 
     proton_1k = table.evaluate(1000 / 1.89, epoch, Species.PROTON)
     assert proton_1k == pytest.approx(0.38, rel=0.5 / 100)
@@ -33,3 +24,12 @@ def test_central_effective_area(swapi_test_data_path):
     at_max = table.evaluate(max_tabulated_voltage, epoch, Species.PROTON)
     above_max = table.evaluate(max_tabulated_voltage * 2, epoch, Species.PROTON)
     assert above_max == pytest.approx(at_max)
+
+
+def test_relative_efficiency_changes_at_table_epoch(swapi_calibration):
+    table = swapi_calibration.central_effective_area_table
+    change = datetime(2025, 11, 8, 16, 43, 39, 134959)
+    epochs = [change - timedelta(microseconds=1), change]
+
+    before, after = table.evaluate([1000.0, 1000.0], epochs, Species.PROTON)
+    assert before / after == pytest.approx(0.0882)

@@ -10,17 +10,15 @@ import numpy as np
 import numpy.typing as npt
 from scipy.constants import Boltzmann
 
-from imap_processing.swapi.forward_model.look_angles import (
-    cartesian_flow_to_spherical_look,
-)
-from imap_processing.swapi.forward_model.response.azimuthal_transmission import (
+from swapi_model.look_angles import cartesian_flow_to_spherical_look
+from swapi_model.response.azimuthal_transmission import (
     AzimuthalRegion,
     interpolate_azimuthal_transmission,
 )
-from imap_processing.swapi.forward_model.response.measurement_species_response import (
+from swapi_model.response.measurement_species_response import (
     MeasurementSpeciesResponse,
 )
-from imap_processing.swapi.forward_model.response.passband import (
+from swapi_model.response.passband import (
     PASSBAND_MAX_SPEED_RATIO,
     PASSBAND_MIN_SPEED_RATIO,
     PassbandGrid,

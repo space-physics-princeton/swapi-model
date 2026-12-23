@@ -12,6 +12,8 @@ as well as the time variability as determined through changes in the efficiency 
 
 from __future__ import annotations
 
+from collections.abc import Sequence
+from datetime import datetime
 from pathlib import Path
 
 import numpy as np
@@ -19,8 +21,7 @@ import numpy.typing as npt
 import pandas as pd
 import xarray as xr
 
-from imap_processing.spice.time import et_to_ttj2000ns, str_to_et
-from imap_processing.swapi.constants import Species
+from swapi_model.constants import Species
 
 
 class CentralEffectiveAreaTable:
@@ -36,7 +37,7 @@ class CentralEffectiveAreaTable:
     lab_area : xarray.DataArray
         Lab-calibrated central effective area with dimension ``esa_voltage`` [V].
     relative_efficiency : xarray.DataArray
-        Relative efficiency with dimensions ``efficiency_epoch`` [TT J2000 ns] and
+        Relative efficiency with dimensions ``efficiency_epoch`` (UTC) and
         ``element`` (``"H"``, ``"He"``).
 
     Attributes
@@ -92,16 +93,12 @@ class CentralEffectiveAreaTable:
             header=None,
             names=["utc", "met", "H", "He"],
         ).sort_values("utc")
-        epochs = et_to_ttj2000ns(str_to_et(efficiency_table["utc"].to_numpy(dtype=str)))
+        epochs = pd.to_datetime(efficiency_table["utc"], format="ISO8601")
         relative_efficiency = xr.DataArray(
             efficiency_table[["H", "He"]].to_numpy(dtype=float),
             dims=["efficiency_epoch", "element"],
             coords={
-                "efficiency_epoch": (
-                    "efficiency_epoch",
-                    np.asarray(epochs, dtype=np.int64),
-                    {"units": "ns"},
-                ),
+                "efficiency_epoch": epochs.to_numpy(dtype="datetime64[ns]"),
                 "element": ["H", "He"],
             },
         )
@@ -110,7 +107,7 @@ class CentralEffectiveAreaTable:
     def evaluate(
         self,
         esa_voltage: npt.ArrayLike,
-        epoch: npt.ArrayLike,
+        epoch: datetime | Sequence[datetime] | npt.ArrayLike,
         species: Species,
     ) -> npt.NDArray[np.float64]:
         """
@@ -127,8 +124,8 @@ class CentralEffectiveAreaTable:
         ----------
         esa_voltage : numpy.ndarray
             ESA voltage magnitude of each sample in V.
-        epoch : numpy.ndarray
-            Time of each sample in TT J2000 ns.
+        epoch : datetime.datetime or array_like of datetime.datetime
+            UTC time of each sample.
         species : Species
             Species being modeled.
 
@@ -145,7 +142,7 @@ class CentralEffectiveAreaTable:
             If any epoch precedes the first row of the efficiency table.
         """
         esa_voltage = np.asarray(esa_voltage, dtype=float)
-        epoch = np.asarray(epoch, dtype=np.int64)
+        epoch = np.asarray(epoch, dtype="datetime64[ns]")
         if esa_voltage.shape != epoch.shape:
             raise ValueError(
                 f"esa_voltage.shape {esa_voltage.shape} does not match "

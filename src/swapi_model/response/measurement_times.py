@@ -1,15 +1,15 @@
 """Timestamps of the individual ESA steps within a SWAPI sweep."""
 
-import numpy as np
+from datetime import datetime, timedelta
 
-from imap_processing.swapi.constants import (
+from swapi_model.constants import (
     NUM_ENERGY_STEPS,
     SWAPI_LIVETIME,
     SWEEP_CADENCE_SECONDS,
 )
 
 
-def sweep_measurement_times(sweep_start_epoch: int) -> list[int]:
+def sweep_measurement_times(sweep_start: datetime) -> list[datetime]:
     """
     Compute the measurement times for each ESA step within a sweep.
 
@@ -30,16 +30,16 @@ def sweep_measurement_times(sweep_start_epoch: int) -> list[int]:
 
     Parameters
     ----------
-    sweep_start_epoch : int
-        The start time of the sweep in TT J2000 ns.
+    sweep_start : datetime.datetime
+        Start time of the sweep.
 
     Returns
     -------
-    measurement_times : list[int]
-        A list of measurement times for the 72 steps in the sweep in TT J2000 ns.
+    measurement_times : list[datetime.datetime]
+        Measurement times for the 72 steps in the sweep.
     """
-    i = np.arange(NUM_ENERGY_STEPS)
     step_period_s = SWEEP_CADENCE_SECONDS / NUM_ENERGY_STEPS
-    t_step = (i + 1) * step_period_s - SWAPI_LIVETIME / 2
-
-    return [sweep_start_epoch + round(dt * 1e9) for dt in t_step]
+    return [
+        sweep_start + timedelta(seconds=(i + 1) * step_period_s - SWAPI_LIVETIME / 2)
+        for i in range(NUM_ENERGY_STEPS)
+    ]

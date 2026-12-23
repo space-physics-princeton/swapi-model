@@ -21,8 +21,8 @@ import numpy as np
 import pandas as pd
 import xarray as xr
 
-from imap_processing.swapi.constants import SIMION_K_FACTOR
-from imap_processing.swapi.forward_model.response.passband import PassbandGrid
+from swapi_model.constants import SIMION_K_FACTOR
+from swapi_model.response.passband import PassbandGrid
 
 
 class PassbandFitTable:
