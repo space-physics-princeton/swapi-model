@@ -1,5 +1,14 @@
 # swapi-model
+
 Forward model toolbox to model how SWAPI measures particle distributions
+
+Note: This code mirrors code in [imap_processing](https://github.com/IMAP-Science-Operations-Center/imap_processing) and [imap_L3_processing](https://github.com/IMAP-Science-Operations-Center/imap_L3_processing).
+This mirror is provided for convenience in research applications.
+
+If you use this, please cite the instrument paper [Rankin et al. 2025](https://link.springer.com/article/10.1007/s11214-025-01229-8).
+
+Additionally, please contact H. Farooki from the SWAPI instrument team for assistance to ensure that it is used correctly:
+`hafarooki@pm.me`
 
 ## Demo
 
